@@ -26,7 +26,7 @@ def select_1(session: Session):
             func.round(avg_value, 2).label("average_score"),
         )
         .join(Grade, Grade.student_id == Student.id)
-        .group_by(Student.id, Student.name, Student.surname)
+        .group_by(Student.id)
         .order_by(avg_value.desc())
         .limit(5)
         .all()
@@ -59,7 +59,7 @@ def select_2(session: Session, subject_id: int = 1):
         )
         .join(Grade, Grade.student_id == Student.id)
         .filter(Grade.subject_id == subject_id)
-        .group_by(Student.id, Student.name, Student.surname)
+        .group_by(Student.id)
         .order_by(avg_value.desc())
         .first()
     )
@@ -91,7 +91,7 @@ def select_3(session: Session, subject_id: int = 1):
         .join(Student, Student.group_id == Group.id)
         .join(Grade, Grade.student_id == Student.id)
         .filter(Grade.subject_id == subject_id)
-        .group_by(Group.id, Group.name)
+        .group_by(Group.id)
         .order_by(Group.id)
         .all()
     )
@@ -126,8 +126,7 @@ def select_4(session: Session):
 def select_5(session: Session, teacher_id: int = 1):
     """Find out what courses a certain teacher teaches."""
     logger.info(
-        f"{_LOG_RULE}\n"
-        f"Find out what courses teacher id={teacher_id} teaches.",
+        f"{_LOG_RULE}\n" f"Find out what courses teacher id={teacher_id} teaches.",
         title="select_5",
     )
     teacher = session.get(Teacher, teacher_id)
@@ -150,8 +149,7 @@ def select_5(session: Session, teacher_id: int = 1):
 def select_6(session: Session, group_id: int = 1):
     """Find a list of students in a specific group."""
     logger.info(
-        f"{_LOG_RULE}\n"
-        f"Find a list of students in group id={group_id}.",
+        f"{_LOG_RULE}\n" f"Find a list of students in group id={group_id}.",
         title="select_6",
     )
     students = session.query(Student).filter(Student.group_id == group_id).all()
@@ -278,3 +276,78 @@ def select_10(session: Session, student_id: int = 1, teacher_id: int = 1):
     for subject in subjects:
         logger.info(f" - {subject.name}")
     return list(subjects)
+
+
+def select_11(session: Session, student_id: int = 1, teacher_id: int = 1):
+    """The average grade that a particular teacher will give to a particular student."""
+    logger.info(
+        f"{_LOG_RULE}\n"
+        f"The average grade that teacher id={teacher_id} will give to student id={student_id}.",
+        title="select_11",
+    )
+    avg_value = func.avg(Grade.value)
+    average_grade = (
+        session.query(func.round(avg_value, 2).label("average_grade"))
+        .join(Subject, Grade.subject_id == Subject.id)
+        .join(Teacher, Subject.teacher_id == Teacher.id)
+        .filter(Grade.student_id == student_id, Teacher.id == teacher_id)
+        .scalar()
+    )
+    if average_grade is None:
+        logger.warning(
+            f"No grades for student id={student_id} in subjects taught by "
+            f"teacher id={teacher_id}; "
+            "average is undefined."
+        )
+    else:
+        logger.info(
+            f"Average grade for student id={student_id} from teacher "
+            f"id={teacher_id}: {average_grade}"
+        )
+    return average_grade
+
+
+def select_12(session: Session, group_id: int = 1, subject_id: int = 1):
+    """The grades of students in a particular group in a particular subject in the last lesson."""
+    logger.info(
+        f"{_LOG_RULE}\n"
+        f"The grades of students in a particular group in a particular subject in the last lesson.",
+        title="select_12",
+    )
+    last_lesson = (
+        session.query(func.max(Grade.graded_at))
+        .join(Student, Grade.student_id == Student.id)
+        .filter(Student.group_id == group_id, Grade.subject_id == subject_id)
+        .scalar()
+    )
+    if last_lesson is None:
+        logger.warning(
+            f"No grades for group id={group_id} and subject id={subject_id}; "
+            "cannot determine the last lesson."
+        )
+        return []
+
+    rows = (
+        session.query(Grade, Student)
+        .join(Student, Grade.student_id == Student.id)
+        .join(Group, Student.group_id == Group.id)
+        .join(Subject, Grade.subject_id == Subject.id)
+        .filter(
+            Group.id == group_id,
+            Subject.id == subject_id,
+            Grade.graded_at == last_lesson,
+        )
+        .order_by(Student.id)
+        .all()
+    )
+    if not rows:
+        logger.warning(
+            f"No grades for group id={group_id} and subject id={subject_id} in the last lesson."
+        )
+        return []
+    logger.info(
+        f"Grades of students in group id={group_id} in subject id={subject_id} in the last lesson:"
+    )
+    for grade, student in rows:
+        logger.info(f"  {student.name} {student.surname} | grade={grade.value}")
+    return [grade for grade, _ in rows]
