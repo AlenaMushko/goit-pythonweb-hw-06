@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import func
 
@@ -19,8 +20,8 @@ def select_1(session: Session):
         title="select_1",
     )
     avg_value = func.avg(Grade.value)
-    rows = (
-        session.query(
+    stmt = (
+        select(
             Student.id,
             (Student.name + " " + Student.surname).label("full_name"),
             func.round(avg_value, 2).label("average_score"),
@@ -29,8 +30,8 @@ def select_1(session: Session):
         .group_by(Student.id)
         .order_by(avg_value.desc())
         .limit(5)
-        .all()
     )
+    rows = session.execute(stmt).all()
     if not rows:
         logger.warning(
             "No students with grades to rank (missing grades or empty database)."
@@ -51,18 +52,18 @@ def select_2(session: Session, subject_id: int = 1):
         title="select_2",
     )
     avg_value = func.avg(Grade.value)
-    rows = (
-        session.query(
+    stmt = (
+        select(
             Student.id,
             (Student.name + " " + Student.surname).label("full_name"),
             func.round(avg_value, 2).label("average_score"),
         )
         .join(Grade, Grade.student_id == Student.id)
-        .filter(Grade.subject_id == subject_id)
+        .where(Grade.subject_id == subject_id)
         .group_by(Student.id)
         .order_by(avg_value.desc())
-        .first()
     )
+    rows = session.execute(stmt).first()
 
     if rows:
         logger.info(
@@ -82,19 +83,19 @@ def select_3(session: Session, subject_id: int = 1):
         title="select_3",
     )
     avg_value = func.avg(Grade.value)
-    rows = (
-        session.query(
+    stmt = (
+        select(
             Group.id,
             Group.name,
             func.round(avg_value, 2).label("average_score"),
         )
         .join(Student, Student.group_id == Group.id)
         .join(Grade, Grade.student_id == Student.id)
-        .filter(Grade.subject_id == subject_id)
+        .where(Grade.subject_id == subject_id)
         .group_by(Group.id)
         .order_by(Group.id)
-        .all()
     )
+    rows = session.execute(stmt).all()
     if not rows:
         logger.warning(
             f"No grade data for subject id={subject_id} (averages per group are empty)."
@@ -115,7 +116,8 @@ def select_4(session: Session):
         "Find the average score on the stream (across the entire grade table).",
         title="select_4",
     )
-    overall = session.query(func.round(func.avg(Grade.value), 2)).scalar()
+    stmt = select(func.round(func.avg(Grade.value), 2))
+    overall = session.scalar(stmt)
     if overall is None:
         logger.warning("No grades in the database; cannot compute average.")
     else:
@@ -152,7 +154,8 @@ def select_6(session: Session, group_id: int = 1):
         f"{_LOG_RULE}\n" f"Find a list of students in group id={group_id}.",
         title="select_6",
     )
-    students = session.query(Student).filter(Student.group_id == group_id).all()
+    stmt = select(Student).where(Student.group_id == group_id)
+    students = session.scalars(stmt).all()
     if not students:
         logger.warning(f"No students found for group id={group_id}.")
         return students
@@ -169,13 +172,13 @@ def select_7(session: Session, group_id: int = 1, subject_id: int = 1):
         f"Find the grades of students in group id={group_id} in subject id={subject_id}.",
         title="select_7",
     )
-    rows = (
-        session.query(Grade, Student)
+    stmt = (
+        select(Grade, Student)
         .join(Student, Grade.student_id == Student.id)
-        .filter(Student.group_id == group_id, Grade.subject_id == subject_id)
+        .where(Student.group_id == group_id, Grade.subject_id == subject_id)
         .order_by(Student.surname, Student.name)
-        .all()
     )
+    rows = session.execute(stmt).all()
     if not rows:
         logger.warning(
             f"No grades for group id={group_id} and subject id={subject_id}."
@@ -197,13 +200,13 @@ def select_8(session: Session, teacher_id: int = 1):
         title="select_8",
     )
     avg_value = func.avg(Grade.value)
-    average_score = (
-        session.query(func.round(avg_value, 2).label("average_score"))
+    stmt = (
+        select(func.round(avg_value, 2).label("average_score"))
         .join(Subject, Grade.subject_id == Subject.id)
         .join(Teacher, Subject.teacher_id == Teacher.id)
-        .filter(Teacher.id == teacher_id)
-        .scalar()
+        .where(Teacher.id == teacher_id)
     )
+    average_score = session.scalar(stmt)
     if average_score is None:
         logger.warning(
             f"No grades for subjects taught by teacher id={teacher_id}; "
@@ -225,14 +228,14 @@ def select_9(session: Session, student_id: int = 1):
     if student is None:
         logger.warning(f"Student with id={student_id} not found.")
         return []
-    subjects = (
-        session.query(Subject)
+    stmt = (
+        select(Subject)
         .join(Grade, Grade.subject_id == Subject.id)
-        .filter(Grade.student_id == student_id)
+        .where(Grade.student_id == student_id)
         .distinct()
         .order_by(Subject.name)
-        .all()
     )
+    subjects = session.scalars(stmt).all()
     logger.info(f"Student: {student.name} {student.surname} is taking subjects:")
     if not subjects:
         logger.warning(f"Student id={student_id} has no grades (no subjects yet).")
@@ -256,15 +259,15 @@ def select_10(session: Session, student_id: int = 1, teacher_id: int = 1):
     if teacher is None:
         logger.warning(f"Teacher with id={teacher_id} not found.")
         return []
-    subjects = (
-        session.query(Subject)
+    stmt = (
+        select(Subject)
         .join(Grade, Grade.subject_id == Subject.id)
         .join(Teacher, Subject.teacher_id == Teacher.id)
-        .filter(Grade.student_id == student_id, Teacher.id == teacher_id)
+        .where(Grade.student_id == student_id, Teacher.id == teacher_id)
         .distinct()
         .order_by(Subject.name)
-        .all()
     )
+    subjects = session.scalars(stmt).all()
     logger.info(
         f"Subjects taught by teacher id={teacher_id} to student id={student_id}:"
     )
@@ -286,13 +289,13 @@ def select_11(session: Session, student_id: int = 1, teacher_id: int = 1):
         title="select_11",
     )
     avg_value = func.avg(Grade.value)
-    average_grade = (
-        session.query(func.round(avg_value, 2).label("average_grade"))
+    stmt = (
+        select(func.round(avg_value, 2).label("average_grade"))
         .join(Subject, Grade.subject_id == Subject.id)
         .join(Teacher, Subject.teacher_id == Teacher.id)
-        .filter(Grade.student_id == student_id, Teacher.id == teacher_id)
-        .scalar()
+        .where(Grade.student_id == student_id, Teacher.id == teacher_id)
     )
+    average_grade = session.scalar(stmt)
     if average_grade is None:
         logger.warning(
             f"No grades for student id={student_id} in subjects taught by "
@@ -314,12 +317,12 @@ def select_12(session: Session, group_id: int = 1, subject_id: int = 1):
         f"The grades of students in a particular group in a particular subject in the last lesson.",
         title="select_12",
     )
-    last_lesson = (
-        session.query(func.max(Grade.graded_at))
+    stmt_last_lesson = (
+        select(func.max(Grade.graded_at))
         .join(Student, Grade.student_id == Student.id)
-        .filter(Student.group_id == group_id, Grade.subject_id == subject_id)
-        .scalar()
+        .where(Student.group_id == group_id, Grade.subject_id == subject_id)
     )
+    last_lesson = session.scalar(stmt_last_lesson)
     if last_lesson is None:
         logger.warning(
             f"No grades for group id={group_id} and subject id={subject_id}; "
@@ -327,19 +330,19 @@ def select_12(session: Session, group_id: int = 1, subject_id: int = 1):
         )
         return []
 
-    rows = (
-        session.query(Grade, Student)
+    stmt = (
+        select(Grade, Student)
         .join(Student, Grade.student_id == Student.id)
         .join(Group, Student.group_id == Group.id)
         .join(Subject, Grade.subject_id == Subject.id)
-        .filter(
+        .where(
             Group.id == group_id,
             Subject.id == subject_id,
             Grade.graded_at == last_lesson,
         )
         .order_by(Student.id)
-        .all()
     )
+    rows = session.execute(stmt).all()
     if not rows:
         logger.warning(
             f"No grades for group id={group_id} and subject id={subject_id} in the last lesson."
